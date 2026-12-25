@@ -58,6 +58,22 @@ describe("audio DSP", () => {
     expect(audio.channels[1]).toEqual(originalRight);
   });
 
+  it("names only the repairs that were switched on", () => {
+    const audio = createDemoClip(16_000);
+    const named = (removeClicks: boolean, softenClipping: boolean) =>
+      processAudioData(audio, {
+        ...defaultSettings,
+        mode: "repair",
+        removeClicks,
+        softenClipping
+      }).operations;
+
+    expect(named(true, true)).toEqual(["Click and clipping repair"]);
+    expect(named(true, false)).toEqual(["Click repair"]);
+    expect(named(false, true)).toEqual(["Clipping repair"]);
+    expect(named(false, false)).toEqual([]);
+  });
+
   it("repairs isolated click spikes", () => {
     const channel = new Float32Array(200);
     channel.fill(0.02);

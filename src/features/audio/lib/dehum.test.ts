@@ -38,6 +38,33 @@ function buildSignal(fundamental: number, voiceAmp = 0.4, humAmp = 0.25): Float3
   return channel;
 }
 
+/** Hum with overtones, as a cable or a transformer makes it. */
+function buildHum(fundamental: number, seconds: number, level: number, overtones?: number[]) {
+  const parts = overtones ?? [1, 0.6, 0.5, 0.25, 0.2, 0.12];
+  return Float32Array.from({ length: sampleRate * seconds }, (_, i) => {
+    const phase = (2 * Math.PI * fundamental * i) / sampleRate;
+    return level * parts.reduce((sum, part, h) => sum + part * Math.sin((h + 1) * phase + h), 0);
+  });
+}
+
+/** Something like speech: a gliding pitch around 120 Hz with overtones, syllables, pauses and hiss. */
+function buildVoice(seconds: number) {
+  let phase = 0;
+  let noise = 1;
+  return Float32Array.from({ length: sampleRate * seconds }, (_, i) => {
+    const t = i / sampleRate;
+    const pitch = 120 + 25 * Math.sin(2 * Math.PI * 0.7 * t) + 9 * Math.sin(2 * Math.PI * 1.9 * t);
+    phase += (2 * Math.PI * pitch) / sampleRate;
+    const loud = Math.max(0, Math.sin(2 * Math.PI * 1.3 * t));
+    let tone = 0;
+    for (let h = 1; h <= 20; h += 1) {
+      tone += Math.sin(h * phase) * (0.1 / h + 0.4 * Math.exp(-(((h * pitch - 600) / 250) ** 2)));
+    }
+    noise = (Math.imul(1664525, noise) + 1013904223) | 0;
+    return 0.15 * loud * tone + 0.003 * (noise / 2 ** 31);
+  });
+}
+
 describe("dehum", () => {
   it("computes biquad notch coefficients with unit gain in the passband", () => {
     const coeffs = notchCoefficients(60, sampleRate);
@@ -72,6 +99,47 @@ describe("dehum", () => {
 
     const americanHum = buildSignal(60, 0.2, 0.4);
     expect(detectHumFrequency([americanHum], sampleRate)).toBe(60);
+  });
+
+  it.each([50, 53.7, 60])("finds and removes a hum of %s Hz under a voice", (fundamental) => {
+    const voice = buildVoice(8);
+    const hum = buildHum(fundamental, 8, 0.02);
+    const mixed = voice.map((value, i) => value + (hum[i] ?? 0));
+    const found = detectHumFrequency([mixed], sampleRate);
+    expect(found).toBeCloseTo(fundamental, 1);
+
+    // The filter is linear, so its effect on the hum and on the voice can be measured apart.
+    const [humLeft, voiceLeft] = removeHumFromChannels([hum, voice], sampleRate, found ?? 0);
+    const inner = (samples?: Float32Array) => rms((samples ?? hum).slice(sampleRate, -sampleRate));
+    expect(20 * Math.log10(inner(humLeft) / inner(hum))).toBeLessThan(-40);
+    expect(Math.abs(20 * Math.log10(inner(voiceLeft) / inner(voice)))).toBeLessThan(0.5);
+  });
+
+  it("finds a hum that has lost its ground tone", () => {
+    const voice = buildVoice(8);
+    const hum = buildHum(57.3, 8, 0.02, [0, 0.6, 0.5, 0.3]);
+    const mixed = voice.map((value, i) => value + (hum[i] ?? 0));
+    expect(detectHumFrequency([mixed], sampleRate)).toBeCloseTo(57.3, 1);
+  });
+
+  it("finds no hum in a voice, a steady note or silence, and then leaves the sound alone", () => {
+    expect(detectHumFrequency([buildVoice(8)], sampleRate)).toBeUndefined();
+    expect(detectHumFrequency([buildHum(110, 6, 0.1)], sampleRate)).toBeUndefined();
+    expect(detectHumFrequency([buildHum(147, 6, 0.1)], sampleRate)).toBeUndefined();
+    expect(detectHumFrequency([new Float32Array(sampleRate * 4)], sampleRate)).toBeUndefined();
+
+    const audio: AudioData = { name: "voice.wav", sampleRate, channels: [buildVoice(4)] };
+    const result = processAudioData(audio, {
+      ...defaultSettings,
+      mode: "repair",
+      removeHum: true,
+      removeClicks: false,
+      softenClipping: false
+    });
+    expect(result.foundHumHz).toBeNull();
+    expect(result.operations).toEqual([]);
+    expect(result.warnings.join(" ")).toContain("No mains hum found between 40 and 70 Hz");
+    expect(result.channels[0]).toEqual(audio.channels[0]);
   });
 
   it("honors a manual fundamental choice", () => {

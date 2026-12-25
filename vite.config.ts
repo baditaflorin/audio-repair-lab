@@ -23,7 +23,7 @@ export default defineConfig({
   plugins: [react()],
   define: {
     __APP_VERSION__: JSON.stringify(process.env.VITE_RELEASE_VERSION ?? pkg.version),
-    __APP_COMMIT__: JSON.stringify(gitShortSha()),
+    __APP_COMMIT__: JSON.stringify(process.env.VITE_GIT_COMMIT ?? gitShortSha()),
     __APP_BUILT_AT__: JSON.stringify(new Date().toISOString()),
     __APP_REPO_URL__: JSON.stringify("https://github.com/baditaflorin/audio-repair-lab"),
     __APP_SUPPORT_URL__: JSON.stringify("https://www.paypal.com/paypalme/florinbadita")

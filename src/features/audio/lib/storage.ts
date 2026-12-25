@@ -44,7 +44,16 @@ export async function getRecentSessions(): Promise<StoredSession[]> {
     .filter((result) => result.success)
     .map((result) => result.data)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .filter(
+      (session, index, all) =>
+        all.findIndex((other) => sessionId(other) === sessionId(session)) === index
+    )
     .slice(0, 5);
+}
+
+/** One file is one entry, however often it is processed. */
+function sessionId(session: Pick<StoredSession, "fileName" | "durationSeconds" | "sampleRate">) {
+  return `${session.fileName}|${session.durationSeconds}|${session.sampleRate}`;
 }
 
 export function createSession(
@@ -52,7 +61,7 @@ export function createSession(
 ): StoredSession {
   return {
     ...record,
-    id: crypto.randomUUID(),
+    id: sessionId(record),
     schema: "audio-repair-session/v1",
     updatedAt: new Date().toISOString(),
     settings: {

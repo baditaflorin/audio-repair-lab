@@ -7,7 +7,7 @@ import type {
   ProcessSettings
 } from "../types";
 import { analyzeAudioData, normalizeChannels } from "./analysis";
-import { removeHumFromChannels, resolveHumFrequency } from "./dehum";
+import { humRange, removeHumFromChannels, resolveHumFrequency } from "./dehum";
 import { buildRunId } from "./hash";
 import { computeStats } from "./stats";
 
@@ -25,6 +25,7 @@ export function processAudioData(
   const analysis = options.analysis ?? analyzeAudioData(audio);
   const warnings: string[] = [...analysis.warnings];
   const operations: string[] = [];
+  let foundHumHz: number | null | undefined;
   // normalizeChannels() already returns freshly allocated Float32Arrays (it never
   // aliases audio.channels), and none of the DSP stages below mutate their input
   // in place — each returns new arrays. An extra clone here used to duplicate the
@@ -45,8 +46,15 @@ export function processAudioData(
     (settings.mode === "noise" || settings.mode === "chain" || settings.mode === "repair")
   ) {
     const fundamental = resolveHumFrequency(settings.humFrequency, channels, audio.sampleRate);
-    channels = removeHumFromChannels(channels, audio.sampleRate, fundamental);
-    operations.push(`Mains hum notch (${fundamental} Hz + harmonics)`);
+    if (settings.humFrequency === "auto") foundHumHz = fundamental ?? null;
+    if (fundamental === undefined) {
+      warnings.push(
+        `No mains hum found between ${humRange.low} and ${humRange.high} Hz, so none was removed.`
+      );
+    } else {
+      channels = removeHumFromChannels(channels, audio.sampleRate, fundamental);
+      operations.push(`Mains hum notch (${fundamental} Hz + harmonics)`);
+    }
     options.onProgress?.(0.22);
   }
 
@@ -79,7 +87,13 @@ export function processAudioData(
 
   if (settings.mode === "repair" || settings.mode === "chain") {
     channels = repairAudio(channels, settings);
-    operations.push("Click and clipping repair");
+    if (settings.removeClicks && settings.softenClipping) {
+      operations.push("Click and clipping repair");
+    } else if (settings.removeClicks) {
+      operations.push("Click repair");
+    } else if (settings.softenClipping) {
+      operations.push("Clipping repair");
+    }
     options.onProgress?.(0.82);
   }
 
@@ -102,6 +116,7 @@ export function processAudioData(
     stats: computeStats({ sampleRate: audio.sampleRate, channels }),
     warnings,
     operations,
+    foundHumHz,
     confidence,
     decisions: analysis.decisions,
     provenance

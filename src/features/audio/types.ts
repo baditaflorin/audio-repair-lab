@@ -104,6 +104,8 @@ export interface ProcessResult {
   stats: AudioStats;
   warnings: string[];
   operations: string[];
+  /** The hum that "auto" found in the sound, or null when it found none. */
+  foundHumHz?: number | null;
   confidence: number;
   decisions: Decision[];
   provenance?: ExportProvenance;

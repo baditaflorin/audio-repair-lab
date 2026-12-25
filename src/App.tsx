@@ -260,7 +260,7 @@ export function App() {
       setProcessedUrl(audioDataToObjectUrl(result));
       setElapsedMs(performance.now() - startedAt);
       setStatus("processed");
-      recordHistory(`Processed ${nextAnalysis.kind}: ${result.operations.join(" + ")}`);
+      recordHistory(`Processed ${nextAnalysis.kind}: ${describe(result.operations)}`);
       await persistSession(nextAudio, nextSettings);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Processing failed.";
@@ -474,7 +474,7 @@ export function App() {
           {processed ? (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-panel2 px-3 py-3">
               <div className="text-sm text-slate-300">
-                {processed.operations.join(" + ")}
+                {describe(processed.operations)}
                 {processed.warnings.length ? ` | ${processed.warnings.join(" ")}` : ""}
               </div>
               <button className="button" type="button" onClick={exportProcessed}>
@@ -586,6 +586,13 @@ export function App() {
                   <option value="50">50 Hz (Europe / Asia)</option>
                   <option value="60">60 Hz (Americas / Japan)</option>
                 </select>
+                {settings.humFrequency === "auto" && processed?.foundHumHz !== undefined ? (
+                  <p className="mt-2 text-sm text-slate-300">
+                    {processed.foundHumHz === null
+                      ? "No hum found between 40 and 70 Hz"
+                      : `Hum found at ${processed.foundHumHz} Hz`}
+                  </p>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -663,6 +670,10 @@ export function App() {
       </footer>
     </div>
   );
+}
+
+function describe(operations: string[]): string {
+  return operations.length ? operations.join(" + ") : "Nothing was repaired";
 }
 
 function pct(value: number): string {
